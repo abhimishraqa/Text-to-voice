@@ -1,0 +1,6 @@
+{
+  "name": "Aawaz-e-Kahaani Voice Studio",
+  "description": "High-fidelity Hindi and Urdu voice generation with Gemini 3.8 TTS, poetic storytelling, and interactive botanical seed-to-sprout audio visualization.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
