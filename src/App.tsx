@@ -31,17 +31,40 @@ import {
   FileAudio,
 } from 'lucide-react';
 
-export default function App() {
-  const defaultStory = STORY_PRESETS[0];
+const RECENT_STORIES_STORAGE_KEY = 'aawaz_recent_stories_v1';
 
-  const [activePresetId, setActivePresetId] = useState<string>(defaultStory.id);
-  const [romanText, setRomanText] = useState<string>(defaultStory.romanText);
-  const [devanagariText, setDevanagariText] = useState<string>(defaultStory.devanagariText);
-  const [englishTranslation, setEnglishTranslation] = useState<string>(defaultStory.englishTranslation);
+export default function App() {
+  // Load initial 4 stories from localStorage or fall back to STORY_PRESETS
+  const [recentStories, setRecentStories] = useState<StoryPreset[]>(() => {
+    try {
+      const saved = localStorage.getItem(RECENT_STORIES_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.slice(0, 4);
+        }
+      }
+    } catch (e) {
+      console.warn('Could not read recent stories from localStorage:', e);
+    }
+    return STORY_PRESETS.slice(0, 4);
+  });
+
+  const initialStory = recentStories[0] || STORY_PRESETS[0];
+
+  const [activePresetId, setActivePresetId] = useState<string>(initialStory.id);
+  const [romanText, setRomanText] = useState<string>(initialStory.romanText);
+  const [devanagariText, setDevanagariText] = useState<string>(initialStory.devanagariText);
+  const [englishTranslation, setEnglishTranslation] = useState<string>(initialStory.englishTranslation);
   const [activeScript, setActiveScript] = useState<'roman' | 'devanagari' | 'both'>('roman');
 
-  const [selectedVoice, setSelectedVoice] = useState<GeminiVoiceName>('Kore');
-  const [selectedStyle, setSelectedStyle] = useState<string>(STYLE_PRESETS[0].promptInstruction);
+  const [selectedVoice, setSelectedVoice] = useState<GeminiVoiceName>(
+    initialStory.recommendedVoice || 'Kore'
+  );
+  const [selectedStyle, setSelectedStyle] = useState<string>(() => {
+    const matched = STYLE_PRESETS.find((s) => s.id === initialStory.recommendedStyleId);
+    return matched ? matched.promptInstruction : STYLE_PRESETS[0].promptInstruction;
+  });
   const [selectedModel, setSelectedModel] = useState<'gemini-3.8-flash-lite-tts' | 'gemini-3.8-flash-tts'>(
     'gemini-3.8-flash-lite-tts'
   );
@@ -60,6 +83,15 @@ export default function App() {
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const browserSpeechCancelRef = useRef<(() => void) | null>(null);
+
+  // Persist recentStories to localStorage whenever it changes
+  useEffect(() => {
+    try {
+      localStorage.setItem(RECENT_STORIES_STORAGE_KEY, JSON.stringify(recentStories));
+    } catch (e) {
+      console.warn('Could not save recent stories to localStorage:', e);
+    }
+  }, [recentStories]);
 
   // Check health on load
   useEffect(() => {
@@ -98,6 +130,77 @@ export default function App() {
       audio.removeEventListener('pause', handlePause);
     };
   }, [currentAudio]);
+
+  // Push any newly synthesized story to #1 in the 4-slot queue (1st -> 2nd -> 3rd -> 4th -> Out)
+  const pushToRecentStoriesQueue = (synthesizedText: string) => {
+    const cleanText = synthesizedText.trim();
+    if (!cleanText) return;
+
+    const matchedStyleObj = STYLE_PRESETS.find(
+      (s) => s.promptInstruction === selectedStyle
+    );
+    const styleId = matchedStyleObj ? matchedStyleObj.id : STYLE_PRESETS[0].id;
+
+    setRecentStories((prev) => {
+      // Check if this exact text already exists in the queue (either Roman or Devanagari)
+      const existingIndex = prev.findIndex(
+        (item) =>
+          item.romanText.trim().toLowerCase() === cleanText.toLowerCase() ||
+          item.devanagariText.trim() === cleanText
+      );
+
+      let topEntry: StoryPreset;
+
+      if (existingIndex !== -1) {
+        // Move existing story to #1 and update its voice/style
+        const existing = prev[existingIndex];
+        topEntry = {
+          ...existing,
+          romanText: activeScript === 'devanagari' ? existing.romanText || cleanText : cleanText,
+          devanagariText: activeScript === 'devanagari' ? cleanText : existing.devanagariText || cleanText,
+          recommendedVoice: selectedVoice,
+          recommendedStyleId: styleId,
+        };
+      } else {
+        // Create a smart title from the first 5 words of the new story
+        const words = cleanText.split(/\s+/).filter(Boolean);
+        const shortSnippet = words.slice(0, 5).join(' ') + (words.length > 5 ? '...' : '');
+        const isDevanagariInput = activeScript === 'devanagari';
+
+        topEntry = {
+          id: `story-${Date.now()}`,
+          title: isDevanagariInput ? `कहानी: ${shortSnippet}` : shortSnippet,
+          hindiTitle: isDevanagariInput
+            ? 'हाल ही में बनाई गई कहानी (Recent Story)'
+            : `Voice: ${selectedVoice} · Recent Story`,
+          romanText: cleanText,
+          devanagariText: cleanText,
+          englishTranslation: `Generated with ${selectedVoice} (${
+            matchedStyleObj ? matchedStyleObj.name : 'Custom Tone'
+          })`,
+          recommendedVoice: selectedVoice,
+          recommendedStyleId: styleId,
+        };
+      }
+
+      setActivePresetId(topEntry.id);
+
+      const remaining = prev.filter((_, idx) => idx !== existingIndex);
+      return [topEntry, ...remaining].slice(0, 4);
+    });
+  };
+
+  // Restore default 4 sample stories
+  const handleRestoreDefaultStories = () => {
+    const defaults = STORY_PRESETS.slice(0, 4);
+    setRecentStories(defaults);
+    const first = defaults[0];
+    setActivePresetId(first.id);
+    setRomanText(first.romanText);
+    setDevanagariText(first.devanagariText);
+    setEnglishTranslation(first.englishTranslation);
+    setSelectedVoice(first.recommendedVoice);
+  };
 
   // Compute playback ratio (0 to 1) for dynamic teleprompter
   const playbackRatio = duration > 0 ? currentTime / duration : 0;
@@ -163,6 +266,9 @@ export default function App() {
       setAudioHistory((prev) => [generated, ...prev]);
       setCurrentTime(0);
 
+      // Update the 4-slot Recent Stories Queue (1st -> 2nd -> 3rd -> 4th -> Out)
+      pushToRecentStoriesQueue(textToSynthesize);
+
       // Setup audio element and auto-play
       if (!audioRef.current) {
         audioRef.current = new Audio(generated.audioUrl);
@@ -222,7 +328,12 @@ export default function App() {
       if (audioRef.current) audioRef.current.pause();
 
       const textToSynthesize =
-        activeScript === 'devanagari' ? devanagariText : romanText;
+        (activeScript === 'devanagari' ? devanagariText : romanText).trim();
+
+      if (!textToSynthesize) {
+        setErrorMessage('Kripya pehle koi kahani ya text likhein.');
+        return;
+      }
 
       const controller = generateBrowserSpeech(
         textToSynthesize,
@@ -242,6 +353,9 @@ export default function App() {
       );
 
       browserSpeechCancelRef.current = controller.stop;
+
+      // Also push to the 4-slot recent queue when testing via browser voice
+      pushToRecentStoriesQueue(textToSynthesize);
 
       setCurrentAudio({
         id: `browser-${Date.now()}`,
@@ -324,7 +438,10 @@ export default function App() {
   };
 
   const handleResetOriginalText = () => {
-    const matchedPreset = STORY_PRESETS.find((p) => p.id === activePresetId) || defaultStory;
+    const matchedPreset =
+      recentStories.find((p) => p.id === activePresetId) ||
+      recentStories[0] ||
+      STORY_PRESETS[0];
     setRomanText(matchedPreset.romanText);
     setDevanagariText(matchedPreset.devanagariText);
     setEnglishTranslation(matchedPreset.englishTranslation);
@@ -394,7 +511,7 @@ export default function App() {
               activeScript={activeScript}
               onScriptChange={setActiveScript}
               onTextChange={(val) => {
-                setEnglishTranslation(''); // Clear preset translation when user edits custom story
+                setEnglishTranslation('');
                 if (activeScript === 'devanagari') {
                   setDevanagariText(val);
                 } else {
@@ -473,7 +590,7 @@ export default function App() {
 
           {/* Right Column: Clean Studio Monitor, Teleprompter, Player & Session History (5 cols) */}
           <div id="studio-deck" className="lg:col-span-5 flex flex-col gap-6">
-            {/* Clean Acoustic Studio Deck (Replaces hardcoded Botanical Visualizer) */}
+            {/* Clean Acoustic Studio Deck */}
             <div className="rounded-2xl border border-stone-800 bg-gradient-to-b from-stone-900/90 to-stone-950 p-5 shadow-2xl flex flex-col gap-5">
               <div className="flex items-center justify-between border-b border-stone-800/80 pb-3.5">
                 <div className="flex items-center gap-2.5">
@@ -683,11 +800,13 @@ export default function App() {
           />
         </section>
 
-        {/* Story Presets Section */}
+        {/* Dynamic Recent Stories Queue (Last 4 Stories) */}
         <section id="presets" className="pt-6 border-t border-stone-800/80">
           <StoryPresets
+            stories={recentStories}
             activePresetId={activePresetId}
             onSelectPreset={handleSelectPreset}
+            onRestoreDefaults={handleRestoreDefaultStories}
             disabled={isGenerating}
           />
         </section>
@@ -708,11 +827,11 @@ export default function App() {
           <div className="p-4 bg-stone-900/40 rounded-xl border border-stone-800/60">
             <h4 className="font-semibold text-stone-200 mb-1 flex items-center gap-1.5 font-story-display">
               <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              <span>Gemini 3.8 Speech Design</span>
+              <span>Auto-Saved Recent Queue</span>
             </h4>
             <p className="text-stone-400 text-[11px] leading-relaxed">
-              Uses server-side <code className="text-stone-300">speechMetadata.style</code> prompting
-              to articulate nuanced pauses and affectionate Hindustani cadence.
+              Every new story you synthesize automatically moves to #1 in your
+              Recent Stories queue and is saved locally in your browser.
             </p>
           </div>
 

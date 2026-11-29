@@ -9,6 +9,7 @@ A web app that turns written stories into spoken audio. You can write or paste a
 - Follow your story in the studio teleprompter while audio plays.
 - Replay, download, or remove generated Gemini takes during the current session.
 - Try your browser’s built-in speech as an alternative. Available voices depend on your browser and device.
+- Reopen your four most recent stories in the same browser, or restore the starter samples.
 
 ## Run locally
 
@@ -38,4 +39,4 @@ You’ll need Node.js and npm. For Gemini narration, you’ll also need a Gemini
 
 ## About the project
 
-This is V2 of an AI-assisted project I’m using to practice software testing. The [V1 to V2 QA case study](docs/qa/v1-to-v2.md) records what I observed in V1, why I chose the V2 changes, and how to retest them.
+This is V3 of an AI-assisted project I’m using to practice software testing. The case studies cover the [V1 to V2 studio changes](docs/qa/v1-to-v2.md) and the [V2 to V3 Recent Stories update](docs/qa/v2-to-v3.md).

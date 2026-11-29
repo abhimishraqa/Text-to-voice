@@ -54,7 +54,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             href="#presets"
             className="hover:text-stone-100 transition-colors whitespace-nowrap shrink-0"
           >
-            Sample Stories
+            Recent Stories
           </a>
         </nav>
 
