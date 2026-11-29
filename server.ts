@@ -23,6 +23,81 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
+// Online Hinglish -> Devanagari Transliteration Endpoint
+app.post('/api/transliterate', async (req, res) => {
+  try {
+    const { text } = req.body;
+    if (!text || typeof text !== 'string') {
+      return res.status(400).json({ error: 'Text is required.' });
+    }
+
+    // Try fast Google Input Tools HTTP API first (Zero Gemini API quota cost!)
+    const tagRegex = /(\[\s*(?:\d{1,2}:\d{2}(?:\.\d+)?|pause\s*:\s*\d+(?:\.\d+)?s?)\s*\])/gi;
+    const segments = text.split(tagRegex);
+
+    try {
+      const convertedParts = await Promise.all(
+        segments.map(async (seg) => {
+          if (!seg.trim() || tagRegex.test(seg)) return seg;
+
+          // Split by lines so punctuation & line breaks stay intact
+          const lines = seg.split('\n');
+          const outLines = await Promise.all(
+            lines.map(async (line) => {
+              if (!line.trim()) return line;
+              const url = `https://inputtools.google.com/request?text=${encodeURIComponent(
+                line
+              )}&itc=hi-t-i0-und&num=1&cp=0&cs=1&ie=utf-8&oe=utf-8`;
+              const response = await fetch(url);
+              const data: any = await response.json();
+              if (data?.[0] === 'SUCCESS' && Array.isArray(data?.[1])) {
+                return data[1]
+                  .map((item: any) => item?.[1]?.[0] || item?.[0] || '')
+                  .join('');
+              }
+              return line;
+            })
+          );
+          return outLines.join('\n');
+        })
+      );
+
+      const finalDevanagari = convertedParts.join('');
+      if (finalDevanagari.trim()) {
+        return res.json({
+          success: true,
+          devanagariText: finalDevanagari,
+          engine: 'google-input-tools',
+        });
+      }
+    } catch (imeErr) {
+      console.warn('Google Input Tools fallback to Gemini:', imeErr);
+    }
+
+    // Fallback to Gemini API if configured
+    if (process.env.GEMINI_API_KEY) {
+      const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+      const response = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents: `Transliterate the following Roman Hindi/Urdu (Hinglish) text into accurate Devanagari Hindi script. Do NOT translate the meaning into English; keep the exact Hindi/Urdu words in Devanagari script. Keep all bracketed timing tags like [00:05] or [pause: 2s] completely unchanged:\n\n${text}`,
+      });
+      const out = response.text?.trim();
+      if (out) {
+        return res.json({
+          success: true,
+          devanagariText: out,
+          engine: 'gemini',
+        });
+      }
+    }
+
+    return res.status(503).json({ error: 'Online transliteration unavailable' });
+  } catch (err: any) {
+    console.error('Transliteration error:', err);
+    return res.status(500).json({ error: err?.message || 'Transliteration failed' });
+  }
+});
+
 // TTS Generation endpoint
 app.post('/api/tts/generate', async (req, res) => {
   try {

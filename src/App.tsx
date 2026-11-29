@@ -14,6 +14,7 @@ import {
   checkServerHealth,
   downloadWavAudio,
 } from './services/ttsService';
+import { convertHinglishToDevanagariOffline } from './services/transliterationService';
 import {
   Sparkles,
   Volume2,
@@ -57,6 +58,7 @@ export default function App() {
   const [devanagariText, setDevanagariText] = useState<string>(initialStory.devanagariText);
   const [englishTranslation, setEnglishTranslation] = useState<string>(initialStory.englishTranslation);
   const [activeScript, setActiveScript] = useState<'roman' | 'devanagari' | 'both'>('roman');
+  const [preferDevanagariForVoice, setPreferDevanagariForVoice] = useState<boolean>(true);
 
   const [selectedVoice, setSelectedVoice] = useState<GeminiVoiceName>(
     initialStory.recommendedVoice || 'Kore'
@@ -132,9 +134,10 @@ export default function App() {
   }, [currentAudio]);
 
   // Push any newly synthesized story to #1 in the 4-slot queue (1st -> 2nd -> 3rd -> 4th -> Out)
-  const pushToRecentStoriesQueue = (synthesizedText: string) => {
-    const cleanText = synthesizedText.trim();
-    if (!cleanText) return;
+  const pushToRecentStoriesQueue = (rText: string, dText: string) => {
+    const cleanRoman = rText.trim();
+    const cleanDev = dText.trim() || convertHinglishToDevanagariOffline(cleanRoman);
+    if (!cleanRoman && !cleanDev) return;
 
     const matchedStyleObj = STYLE_PRESETS.find(
       (s) => s.promptInstruction === selectedStyle
@@ -142,42 +145,40 @@ export default function App() {
     const styleId = matchedStyleObj ? matchedStyleObj.id : STYLE_PRESETS[0].id;
 
     setRecentStories((prev) => {
-      // Check if this exact text already exists in the queue (either Roman or Devanagari)
       const existingIndex = prev.findIndex(
         (item) =>
-          item.romanText.trim().toLowerCase() === cleanText.toLowerCase() ||
-          item.devanagariText.trim() === cleanText
+          (cleanRoman && item.romanText.trim().toLowerCase() === cleanRoman.toLowerCase()) ||
+          (cleanDev && item.devanagariText.trim() === cleanDev)
       );
 
       let topEntry: StoryPreset;
 
       if (existingIndex !== -1) {
-        // Move existing story to #1 and update its voice/style
         const existing = prev[existingIndex];
         topEntry = {
           ...existing,
-          romanText: activeScript === 'devanagari' ? existing.romanText || cleanText : cleanText,
-          devanagariText: activeScript === 'devanagari' ? cleanText : existing.devanagariText || cleanText,
+          romanText: cleanRoman || existing.romanText,
+          devanagariText: cleanDev || existing.devanagariText,
           recommendedVoice: selectedVoice,
           recommendedStyleId: styleId,
         };
       } else {
-        // Create a smart title from the first 5 words of the new story
-        const words = cleanText.split(/\s+/).filter(Boolean);
+        const baseForTitle = (cleanRoman || cleanDev).replace(
+          /\[\s*(?:\d{1,2}:\d{2}(?:\.\d+)?|pause\s*:\s*\d+(?:\.\d+)?s?)\s*\]/gi,
+          ''
+        ).trim();
+        const words = baseForTitle.split(/\s+/).filter(Boolean);
         const shortSnippet = words.slice(0, 5).join(' ') + (words.length > 5 ? '...' : '');
-        const isDevanagariInput = activeScript === 'devanagari';
 
         topEntry = {
           id: `story-${Date.now()}`,
-          title: isDevanagariInput ? `कहानी: ${shortSnippet}` : shortSnippet,
-          hindiTitle: isDevanagariInput
-            ? 'हाल ही में बनाई गई कहानी (Recent Story)'
-            : `Voice: ${selectedVoice} · Recent Story`,
-          romanText: cleanText,
-          devanagariText: cleanText,
-          englishTranslation: `Generated with ${selectedVoice} (${
+          title: shortSnippet || 'Custom Voice Story',
+          hindiTitle: cleanDev.slice(0, 42) + (cleanDev.length > 42 ? '...' : ''),
+          romanText: cleanRoman || cleanDev,
+          devanagariText: cleanDev || cleanRoman,
+          englishTranslation: `Voice: ${selectedVoice} · ${
             matchedStyleObj ? matchedStyleObj.name : 'Custom Tone'
-          })`,
+          }`,
           recommendedVoice: selectedVoice,
           recommendedStyleId: styleId,
         };
@@ -234,10 +235,21 @@ export default function App() {
     return teleprompterClauses.length - 1;
   }, [teleprompterClauses, playbackRatio]);
 
+  // Decide which script text to send to speech synthesizer
+  const getTextForSynthesis = () => {
+    if (activeScript === 'devanagari') {
+      return devanagariText.trim() || convertHinglishToDevanagariOffline(romanText);
+    }
+    if (preferDevanagariForVoice) {
+      const syncedDev = devanagariText.trim() || convertHinglishToDevanagariOffline(romanText);
+      return syncedDev || romanText.trim();
+    }
+    return romanText.trim() || devanagariText.trim();
+  };
+
   // Handle Voice Generation via Gemini API
   const handleGenerateVoice = async () => {
-    const textToSynthesize =
-      (activeScript === 'devanagari' ? devanagariText : romanText).trim();
+    const textToSynthesize = getTextForSynthesis();
 
     if (!textToSynthesize) {
       setErrorMessage('Kripya pehle koi kahani ya text likhein.');
@@ -267,7 +279,7 @@ export default function App() {
       setCurrentTime(0);
 
       // Update the 4-slot Recent Stories Queue (1st -> 2nd -> 3rd -> 4th -> Out)
-      pushToRecentStoriesQueue(textToSynthesize);
+      pushToRecentStoriesQueue(romanText, devanagariText);
 
       // Setup audio element and auto-play
       if (!audioRef.current) {
@@ -321,14 +333,13 @@ export default function App() {
     setAudioHistory((prev) => prev.filter((item) => item.id !== id));
   };
 
-  // Browser Speech Fallback Handler
+  // Browser Speech Fallback Handler (Always uses Devanagari if enabled for pure Hindi pronunciation!)
   const handleBrowserFallback = () => {
     try {
       setErrorMessage(null);
       if (audioRef.current) audioRef.current.pause();
 
-      const textToSynthesize =
-        (activeScript === 'devanagari' ? devanagariText : romanText).trim();
+      const textToSynthesize = getTextForSynthesis();
 
       if (!textToSynthesize) {
         setErrorMessage('Kripya pehle koi kahani ya text likhein.');
@@ -355,7 +366,7 @@ export default function App() {
       browserSpeechCancelRef.current = controller.stop;
 
       // Also push to the 4-slot recent queue when testing via browser voice
-      pushToRecentStoriesQueue(textToSynthesize);
+      pushToRecentStoriesQueue(romanText, devanagariText);
 
       setCurrentAudio({
         id: `browser-${Date.now()}`,
@@ -467,17 +478,17 @@ export default function App() {
               Gemini 3.8 Flash TTS
             </span>
             <span>·</span>
-            <span>Hindustani Voice Studio</span>
+            <span>Offline & Online Devanagari Sync</span>
             <span>·</span>
-            <span>Roman & Devanagari Scripts</span>
+            <span>Video Timestamp & Pause Engine</span>
           </div>
 
           <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-stone-100 font-story-display">
-            Aawaz-e-Kahaani · AI Voice & Storytelling Studio
+            Aawaz-e-Kahaani · AI Voice & Video Sync Studio
           </h1>
           <p className="text-sm sm:text-base text-stone-300 max-w-3xl leading-relaxed">
-            Write or paste any Hindi/Urdu story in Hinglish or Devanagari, pick your
-            narrator voice and emotional cadence, and generate studio-grade 24kHz WAV audio.
+            Type in Hinglish on your laptop, convert to Devanagari (Offline or Online) for
+            authentic Hindi pronunciation, and insert exact <code className="text-amber-300">[00:05]</code> video timestamps or <code className="text-sky-300">[pause: 2s]</code> gaps.
           </p>
         </section>
 
@@ -510,13 +521,13 @@ export default function App() {
               englishTranslation={englishTranslation}
               activeScript={activeScript}
               onScriptChange={setActiveScript}
-              onTextChange={(val) => {
+              onRomanChange={(val) => {
                 setEnglishTranslation('');
-                if (activeScript === 'devanagari') {
-                  setDevanagariText(val);
-                } else {
-                  setRomanText(val);
-                }
+                setRomanText(val);
+              }}
+              onDevanagariChange={(val) => {
+                setEnglishTranslation('');
+                setDevanagariText(val);
               }}
               onResetOriginal={handleResetOriginalText}
               playbackProgress={playbackRatio}
@@ -525,58 +536,83 @@ export default function App() {
             />
 
             {/* Primary Action Button & Model Selector Row */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
-              <div className="sm:col-span-7 flex flex-col gap-2">
-                <button
-                  type="button"
-                  onClick={handleGenerateVoice}
-                  disabled={isGenerating}
-                  className="w-full py-3.5 px-6 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-base shadow-xl shadow-emerald-500/20 transition-all flex items-center justify-center gap-2.5 active:scale-[0.99] disabled:opacity-60"
-                >
-                  {isGenerating ? (
-                    <>
-                      <Radio className="w-5 h-5 animate-spin" />
-                      <span>Synthesizing Voice ({selectedVoice})...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Volume2 className="w-5 h-5 fill-stone-950" />
-                      <span>Generate Voice ({selectedVoice})</span>
-                    </>
-                  )}
-                </button>
+            <div className="flex flex-col gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+                <div className="sm:col-span-7 flex flex-col gap-2">
+                  <button
+                    type="button"
+                    onClick={handleGenerateVoice}
+                    disabled={isGenerating}
+                    className="w-full py-3.5 px-6 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-base shadow-xl shadow-emerald-500/20 transition-all flex items-center justify-center gap-2.5 active:scale-[0.99] disabled:opacity-60"
+                  >
+                    {isGenerating ? (
+                      <>
+                        <Radio className="w-5 h-5 animate-spin" />
+                        <span>Synthesizing & Syncing ({selectedVoice})...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Volume2 className="w-5 h-5 fill-stone-950" />
+                        <span>Generate Voice ({selectedVoice})</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {/* Gemini Model Selector */}
+                <div className="sm:col-span-5 p-2.5 bg-stone-900/80 rounded-xl border border-stone-800 flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-1.5 pl-1">
+                    <Cpu className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span className="font-medium text-stone-300">Engine:</span>
+                  </div>
+                  <div className="flex items-center gap-1 bg-stone-950 p-1 rounded-lg border border-stone-800">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedModel('gemini-3.8-flash-lite-tts')}
+                      className={`px-2 py-1 rounded text-xs font-mono transition-colors ${
+                        selectedModel === 'gemini-3.8-flash-lite-tts'
+                          ? 'bg-emerald-500 text-stone-950 font-semibold'
+                          : 'text-stone-400 hover:text-stone-200'
+                      }`}
+                    >
+                      Lite (Fast)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedModel('gemini-3.8-flash-tts')}
+                      className={`px-2 py-1 rounded text-xs font-mono transition-colors ${
+                        selectedModel === 'gemini-3.8-flash-tts'
+                          ? 'bg-emerald-500 text-stone-950 font-semibold'
+                          : 'text-stone-400 hover:text-stone-200'
+                      }`}
+                    >
+                      Flash (Rich)
+                    </button>
+                  </div>
+                </div>
               </div>
 
-              {/* Gemini Model Selector */}
-              <div className="sm:col-span-5 p-2.5 bg-stone-900/80 rounded-xl border border-stone-800 flex items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-1.5 pl-1">
-                  <Cpu className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span className="font-medium text-stone-300">Engine:</span>
-                </div>
-                <div className="flex items-center gap-1 bg-stone-950 p-1 rounded-lg border border-stone-800">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedModel('gemini-3.8-flash-lite-tts')}
-                    className={`px-2 py-1 rounded text-xs font-mono transition-colors ${
-                      selectedModel === 'gemini-3.8-flash-lite-tts'
-                        ? 'bg-emerald-500 text-stone-950 font-semibold'
-                        : 'text-stone-400 hover:text-stone-200'
-                    }`}
-                  >
-                    Lite (Fast)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedModel('gemini-3.8-flash-tts')}
-                    className={`px-2 py-1 rounded text-xs font-mono transition-colors ${
-                      selectedModel === 'gemini-3.8-flash-tts'
-                        ? 'bg-emerald-500 text-stone-950 font-semibold'
-                        : 'text-stone-400 hover:text-stone-200'
-                    }`}
-                  >
-                    Flash (Rich)
-                  </button>
-                </div>
+              {/* Pronunciation Script Preference Toggle */}
+              <div className="flex flex-wrap items-center justify-between gap-2 px-2 text-xs text-stone-400">
+                <label className="flex items-center gap-2 cursor-pointer select-none text-stone-300">
+                  <input
+                    type="checkbox"
+                    checked={preferDevanagariForVoice}
+                    onChange={(e) => setPreferDevanagariForVoice(e.target.checked)}
+                    className="accent-emerald-500 rounded"
+                  />
+                  <span>
+                    Always use <strong>Devanagari (हिंदी) script</strong> for Voice Pronunciation (Recommended for Offline & AI Voice)
+                  </span>
+                </label>
+
+                <button
+                  type="button"
+                  onClick={handleBrowserFallback}
+                  className="text-emerald-400 hover:text-emerald-300 font-medium underline"
+                >
+                  Play Offline Browser Voice
+                </button>
               </div>
             </div>
 
@@ -661,13 +697,9 @@ export default function App() {
                     <Music2 className="w-3.5 h-3.5 text-emerald-400" />
                     <span>Acoustic Waveform</span>
                   </span>
-                  <button
-                    type="button"
-                    onClick={handleBrowserFallback}
-                    className="text-[11px] text-stone-400 hover:text-stone-200 underline"
-                  >
-                    Test with Browser Voice
-                  </button>
+                  <span className="text-[11px] font-mono text-stone-400">
+                    {duration > 0 ? `Total Length: ${duration.toFixed(1)}s` : 'Ready'}
+                  </span>
                 </div>
                 <AudioWaveform isPlaying={isPlaying} />
               </div>
@@ -748,7 +780,7 @@ export default function App() {
                                 Take #{audioHistory.length - idx} · {take.voiceName}
                               </span>
                               <span className="text-[10px] font-mono text-stone-500">
-                                {take.model.includes('lite') ? 'Lite' : 'Flash'}
+                                {take.duration ? `${take.duration.toFixed(1)}s` : ''}
                               </span>
                             </div>
                             <p className="text-xs text-stone-400 truncate mt-0.5">
@@ -816,22 +848,25 @@ export default function App() {
           <div className="p-4 bg-stone-900/40 rounded-xl border border-stone-800/60">
             <h4 className="font-semibold text-stone-200 mb-1 flex items-center gap-1.5 font-story-display">
               <Mic className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Dynamic Story Teleprompter</span>
+              <span>Offline + Online Devanagari</span>
             </h4>
             <p className="text-stone-400 text-[11px] leading-relaxed">
-              Automatically splits any custom Hindi or Urdu story into natural
-              clauses and highlights sentences in real time as audio plays.
+              Type effortlessly in Roman Hinglish on your laptop while our built-in
+              offline phonetic engine and online smart transliterator convert to
+              pure Devanagari for natural Hindi pronunciation.
             </p>
           </div>
 
           <div className="p-4 bg-stone-900/40 rounded-xl border border-stone-800/60">
             <h4 className="font-semibold text-stone-200 mb-1 flex items-center gap-1.5 font-story-display">
               <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              <span>Auto-Saved Recent Queue</span>
+              <span>Sample-Accurate Video Sync</span>
             </h4>
             <p className="text-stone-400 text-[11px] leading-relaxed">
-              Every new story you synthesize automatically moves to #1 in your
-              Recent Stories queue and is saved locally in your browser.
+              Insert <code className="text-amber-300">[00:06]</code> timestamps or{' '}
+              <code className="text-sky-300">[pause: 2s]</code> tags anywhere. The audio
+              engine calculates exact PCM digital silence so your voice-over aligns
+              with video cues.
             </p>
           </div>
 
