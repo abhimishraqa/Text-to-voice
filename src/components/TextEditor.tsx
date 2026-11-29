@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
-import { Type, Languages, RotateCcw, Copy, Check } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
+import { Type, Languages, RotateCcw, Copy, Check, Trash2 } from 'lucide-react';
 
 interface TextEditorProps {
   romanText: string;
   devanagariText: string;
-  englishTranslation: string;
+  englishTranslation?: string;
   activeScript: 'roman' | 'devanagari' | 'both';
   onScriptChange: (script: 'roman' | 'devanagari' | 'both') => void;
   onTextChange: (newText: string) => void;
@@ -28,20 +28,44 @@ export const TextEditor: React.FC<TextEditorProps> = ({
 }) => {
   const [copied, setCopied] = useState(false);
 
-  // Divide the user's text into clauses for active karaoke-style narration highlighting
-  // Clause 1: Zameen ke andar ek chhota sa beej chupchaap pada tha.
-  // Clause 2: Phir use paani aur dhoop mili…
-  // Clause 3: aur dheere-dheere, woh ek nanhe paudhe mein badal gaya.
-  const activeClauseIndex = playbackProgress < 0.35 ? 0 : playbackProgress < 0.68 ? 1 : 2;
+  const currentActiveText = activeScript === 'devanagari' ? devanagariText : romanText;
+
+  // Dynamically split whichever story is currently typed into clauses/sentences
+  // based on character length so karaoke highlighting works on ANY story!
+  const clauses = useMemo(() => {
+    const raw = currentActiveText.trim();
+    if (!raw) return [];
+    const parts = raw
+      .split(/(?<=[.।?!…\n])\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return parts.length > 0 ? parts : [raw];
+  }, [currentActiveText]);
+
+  const activeClauseIndex = useMemo(() => {
+    if (clauses.length <= 1) return 0;
+    const totalChars = clauses.reduce((sum, c) => sum + c.length, 0) || 1;
+    let accumulated = 0;
+    for (let i = 0; i < clauses.length; i++) {
+      accumulated += clauses[i].length;
+      if (playbackProgress <= accumulated / totalChars) {
+        return i;
+      }
+    }
+    return clauses.length - 1;
+  }, [clauses, playbackProgress]);
 
   const handleCopy = () => {
-    const textToCopy = activeScript === 'devanagari' ? devanagariText : romanText;
-    navigator.clipboard.writeText(textToCopy);
+    navigator.clipboard.writeText(currentActiveText);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const wordCount = romanText.trim().split(/\s+/).filter(Boolean).length;
+  const handleClear = () => {
+    onTextChange('');
+  };
+
+  const wordCount = currentActiveText.trim().split(/\s+/).filter(Boolean).length;
 
   return (
     <div className="w-full rounded-2xl border border-stone-800 bg-stone-900/80 p-5 shadow-xl">
@@ -50,14 +74,14 @@ export const TextEditor: React.FC<TextEditorProps> = ({
         <div className="flex items-center gap-2">
           <Type className="w-4 h-4 text-emerald-400" />
           <span className="text-xs font-semibold uppercase tracking-wider text-stone-300">
-            Story Text & Script View
+            Story Script Editor
           </span>
           <span className="text-stone-500">·</span>
           <span className="text-xs font-mono text-stone-400">{wordCount} words</span>
         </div>
 
         {/* Script Selector Tabs & Action buttons */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1 bg-stone-950 p-1 rounded-lg border border-stone-800 text-xs">
             <button
               type="button"
@@ -105,9 +129,19 @@ export const TextEditor: React.FC<TextEditorProps> = ({
 
           <button
             type="button"
+            onClick={handleClear}
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-stone-800 hover:bg-rose-950/80 hover:text-rose-300 text-stone-300 text-xs transition-colors"
+            title="Clear text to write a new story"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Clear</span>
+          </button>
+
+          <button
+            type="button"
             onClick={onResetOriginal}
             className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-300 text-xs transition-colors"
-            title="Reset to original requested text"
+            title="Reset to preset text"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Reset</span>
@@ -117,35 +151,28 @@ export const TextEditor: React.FC<TextEditorProps> = ({
 
       {/* Main editable or highlighted presentation */}
       <div className="mt-4 space-y-4">
-        {/* Karaoke / Live highlighted reading strip when playing */}
-        {isPlaying && (
+        {/* Dynamic Karaoke / Live highlighted reading strip when playing */}
+        {isPlaying && clauses.length > 0 && (
           <div className="p-3.5 rounded-xl bg-stone-950/90 border border-emerald-900/50 shadow-inner">
             <div className="text-[11px] font-mono text-emerald-400 uppercase tracking-widest mb-1.5 flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Live Narration Follower</span>
+              <span>Live Teleprompter (Dynamic Highlighting)</span>
             </div>
             <p className="text-sm md:text-base leading-relaxed text-stone-200 font-story-display">
-              <span
-                className={`transition-colors duration-300 ${
-                  activeClauseIndex === 0 ? 'text-amber-300 font-bold underline decoration-amber-400/60' : 'text-stone-500'
-                }`}
-              >
-                {activeScript === 'devanagari' ? 'ज़मीन के अंदर एक छोटा सा बीज चुपचाप पड़ा था। ' : 'Zameen ke andar ek chhota sa beej chupchaap pada tha. '}
-              </span>
-              <span
-                className={`transition-colors duration-300 ${
-                  activeClauseIndex === 1 ? 'text-sky-300 font-bold underline decoration-sky-400/60' : 'text-stone-500'
-                }`}
-              >
-                {activeScript === 'devanagari' ? 'फिर उसे पानी और धूप मिली… ' : 'Phir use paani aur dhoop mili… '}
-              </span>
-              <span
-                className={`transition-colors duration-300 ${
-                  activeClauseIndex === 2 ? 'text-emerald-300 font-bold underline decoration-emerald-400/60' : 'text-stone-500'
-                }`}
-              >
-                {activeScript === 'devanagari' ? 'और धीरे-धीरे, वह एक नन्हे पौधे में बदल गया।' : 'aur dheere-dheere, woh ek nanhe paudhe mein badal gaya.'}
-              </span>
+              {clauses.map((clause, idx) => (
+                <span
+                  key={idx}
+                  className={`transition-colors duration-300 ${
+                    idx === activeClauseIndex
+                      ? 'text-emerald-300 font-bold underline decoration-emerald-400/60 bg-emerald-950/50 px-1 rounded'
+                      : idx < activeClauseIndex
+                      ? 'text-stone-400'
+                      : 'text-stone-500'
+                  }`}
+                >
+                  {clause}{' '}
+                </span>
+              ))}
             </p>
           </div>
         )}
@@ -154,12 +181,12 @@ export const TextEditor: React.FC<TextEditorProps> = ({
         {activeScript === 'roman' && (
           <div>
             <textarea
-              rows={3}
+              rows={5}
               disabled={disabled}
               value={romanText}
               onChange={(e) => onTextChange(e.target.value)}
               className="w-full p-4 rounded-xl bg-stone-950/80 border border-stone-800 text-stone-100 text-base md:text-lg font-serif leading-relaxed focus:outline-none focus:ring-1 focus:ring-emerald-500"
-              placeholder="Enter Hindi/Urdu storytelling text in Roman script..."
+              placeholder="Yahan apni nayi Hindi/Urdu kahani Hinglish (Roman script) mein likhein ya paste karein..."
             />
           </div>
         )}
@@ -167,12 +194,12 @@ export const TextEditor: React.FC<TextEditorProps> = ({
         {activeScript === 'devanagari' && (
           <div>
             <textarea
-              rows={3}
+              rows={5}
               disabled={disabled}
               value={devanagariText}
               onChange={(e) => onTextChange(e.target.value)}
               className="w-full p-4 rounded-xl bg-stone-950/80 border border-stone-800 text-stone-100 text-base md:text-lg font-hindi-accent leading-relaxed focus:outline-none focus:ring-1 focus:ring-emerald-500"
-              placeholder="यहाँ देवनागरी में कहानी लिखें..."
+              placeholder="यहाँ अपनी नई कहानी देवनागरी (हिंदी) में लिखें या पेस्ट करें..."
             />
           </div>
         )}
@@ -198,14 +225,16 @@ export const TextEditor: React.FC<TextEditorProps> = ({
           </div>
         )}
 
-        {/* English Translation Callout */}
-        <div className="flex items-start gap-2.5 p-3 rounded-xl bg-stone-950/50 border border-stone-800/80 text-xs text-stone-400">
-          <Languages className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
-          <div>
-            <span className="font-semibold text-stone-300">English Translation: </span>
-            <span className="italic text-stone-400">"{englishTranslation}"</span>
+        {/* English Translation Callout (only shown if available for presets) */}
+        {englishTranslation && (
+          <div className="flex items-start gap-2.5 p-3 rounded-xl bg-stone-950/50 border border-stone-800/80 text-xs text-stone-400">
+            <Languages className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-semibold text-stone-300">Preset Meaning: </span>
+              <span className="italic text-stone-400">"{englishTranslation}"</span>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

@@ -30,19 +30,19 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span>Aawaz-e-Kahaani</span>
         </a>
 
-        {/* Zone 2: 4 clean single-line text navigation links */}
+        {/* Zone 2: Clean single-line text navigation links */}
         <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-stone-400">
           <a
             href="#narration"
             className="hover:text-stone-100 transition-colors whitespace-nowrap shrink-0"
           >
-            Story Narration
+            Story Editor
           </a>
           <a
-            href="#visualizer"
+            href="#studio-deck"
             className="hover:text-stone-100 transition-colors whitespace-nowrap shrink-0"
           >
-            Botanical Stage
+            Studio Monitor & History
           </a>
           <a
             href="#voices"
@@ -54,7 +54,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             href="#presets"
             className="hover:text-stone-100 transition-colors whitespace-nowrap shrink-0"
           >
-            Hindi Stories
+            Sample Stories
           </a>
         </nav>
 

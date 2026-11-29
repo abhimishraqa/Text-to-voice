@@ -1,6 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { TopBar } from './components/TopBar';
-import { BotanicalVisualizer } from './components/BotanicalVisualizer';
 import { AudioWaveform } from './components/AudioWaveform';
 import { AudioPlayerBar } from './components/AudioPlayerBar';
 import { VoiceSelector } from './components/VoiceSelector';
@@ -13,16 +12,23 @@ import {
   generateGeminiSpeech,
   generateBrowserSpeech,
   checkServerHealth,
+  downloadWavAudio,
 } from './services/ttsService';
 import {
   Sparkles,
   Volume2,
   AlertCircle,
   Radio,
-  Sprout,
   CheckCircle2,
   Music2,
   Cpu,
+  Mic,
+  History,
+  Download,
+  Play,
+  Pause,
+  Trash2,
+  FileAudio,
 } from 'lucide-react';
 
 export default function App() {
@@ -40,8 +46,9 @@ export default function App() {
     'gemini-3.8-flash-lite-tts'
   );
 
-  // Audio Playback State
+  // Audio Playback & Studio History State
   const [currentAudio, setCurrentAudio] = useState<GeneratedAudio | null>(null);
+  const [audioHistory, setAudioHistory] = useState<GeneratedAudio[]>([]);
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [currentTime, setCurrentTime] = useState<number>(0);
@@ -50,11 +57,6 @@ export default function App() {
   const [volume, setVolume] = useState<number>(1.0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [hasServerKey, setHasServerKey] = useState<boolean>(true);
-
-  // Botanical Interactive State
-  const [manualProgress, setManualProgress] = useState<number>(0);
-  const [waterActive, setWaterActive] = useState<boolean>(false);
-  const [sunActive, setSunActive] = useState<boolean>(false);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const browserSpeechCancelRef = useRef<(() => void) | null>(null);
@@ -97,12 +99,48 @@ export default function App() {
     };
   }, [currentAudio]);
 
-  // Compute playback ratio for botanical visualizer
-  const playbackRatio =
-    duration > 0 ? currentTime / duration : manualProgress;
+  // Compute playback ratio (0 to 1) for dynamic teleprompter
+  const playbackRatio = duration > 0 ? currentTime / duration : 0;
+
+  // Current active story text for teleprompter display
+  const activeStoryText = useMemo(() => {
+    if (currentAudio?.text) return currentAudio.text;
+    return activeScript === 'devanagari' ? devanagariText : romanText;
+  }, [currentAudio, activeScript, devanagariText, romanText]);
+
+  const teleprompterClauses = useMemo(() => {
+    const raw = activeStoryText.trim();
+    if (!raw) return [];
+    const parts = raw
+      .split(/(?<=[.।?!…\n])\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return parts.length > 0 ? parts : [raw];
+  }, [activeStoryText]);
+
+  const activeClauseIdx = useMemo(() => {
+    if (teleprompterClauses.length <= 1) return 0;
+    const totalChars = teleprompterClauses.reduce((sum, c) => sum + c.length, 0) || 1;
+    let accumulated = 0;
+    for (let i = 0; i < teleprompterClauses.length; i++) {
+      accumulated += teleprompterClauses[i].length;
+      if (playbackRatio <= accumulated / totalChars) {
+        return i;
+      }
+    }
+    return teleprompterClauses.length - 1;
+  }, [teleprompterClauses, playbackRatio]);
 
   // Handle Voice Generation via Gemini API
   const handleGenerateVoice = async () => {
+    const textToSynthesize =
+      (activeScript === 'devanagari' ? devanagariText : romanText).trim();
+
+    if (!textToSynthesize) {
+      setErrorMessage('Kripya pehle koi kahani ya text likhein.');
+      return;
+    }
+
     try {
       setIsGenerating(true);
       setErrorMessage(null);
@@ -114,10 +152,6 @@ export default function App() {
         browserSpeechCancelRef.current();
       }
 
-      // Pick text to send (Roman or Devanagari based on what's active or current text)
-      const textToSynthesize =
-        activeScript === 'devanagari' ? devanagariText : romanText;
-
       const generated = await generateGeminiSpeech({
         text: textToSynthesize,
         voiceName: selectedVoice,
@@ -126,8 +160,8 @@ export default function App() {
       });
 
       setCurrentAudio(generated);
+      setAudioHistory((prev) => [generated, ...prev]);
       setCurrentTime(0);
-      setManualProgress(0);
 
       // Setup audio element and auto-play
       if (!audioRef.current) {
@@ -152,6 +186,35 @@ export default function App() {
     }
   };
 
+  // Play an item from Studio Takes History
+  const handleSelectHistoryTake = (take: GeneratedAudio) => {
+    if (browserSpeechCancelRef.current) {
+      browserSpeechCancelRef.current();
+    }
+    if (currentAudio?.id === take.id && audioRef.current) {
+      handlePlayPause();
+      return;
+    }
+
+    setCurrentAudio(take);
+    setCurrentTime(0);
+
+    if (take.audioUrl) {
+      if (!audioRef.current) {
+        audioRef.current = new Audio(take.audioUrl);
+      } else {
+        audioRef.current.src = take.audioUrl;
+      }
+      audioRef.current.playbackRate = playbackRate;
+      audioRef.current.volume = volume;
+      audioRef.current.play().catch(console.error);
+    }
+  };
+
+  const handleDeleteHistoryTake = (id: string) => {
+    setAudioHistory((prev) => prev.filter((item) => item.id !== id));
+  };
+
   // Browser Speech Fallback Handler
   const handleBrowserFallback = () => {
     try {
@@ -166,7 +229,7 @@ export default function App() {
         () => {
           setIsPlaying(true);
           setCurrentTime(0);
-          setDuration(8); // estimated
+          setDuration(8);
         },
         () => {
           setIsPlaying(false);
@@ -180,7 +243,6 @@ export default function App() {
 
       browserSpeechCancelRef.current = controller.stop;
 
-      // Mock GeneratedAudio object for browser playback
       setCurrentAudio({
         id: `browser-${Date.now()}`,
         text: textToSynthesize,
@@ -226,14 +288,6 @@ export default function App() {
     }
   };
 
-  const handleVisualizerSeek = (ratio: number) => {
-    setManualProgress(ratio);
-    if (duration > 0 && audioRef.current) {
-      const targetTime = ratio * duration;
-      handleSeek(targetTime);
-    }
-  };
-
   const handleRateChange = (rate: number) => {
     setPlaybackRate(rate);
     if (audioRef.current) {
@@ -250,7 +304,6 @@ export default function App() {
 
   const handleResetAudio = () => {
     handleSeek(0);
-    setManualProgress(0);
   };
 
   const handleSelectPreset = (preset: StoryPreset) => {
@@ -263,25 +316,23 @@ export default function App() {
     if (matchedStyle) {
       setSelectedStyle(matchedStyle.promptInstruction);
     }
-    // Pause any playing audio
     if (audioRef.current) {
       audioRef.current.pause();
       setCurrentTime(0);
     }
     setIsPlaying(false);
-    setCurrentAudio(null);
   };
 
   const handleResetOriginalText = () => {
-    setRomanText(defaultStory.romanText);
-    setDevanagariText(defaultStory.devanagariText);
-    setEnglishTranslation(defaultStory.englishTranslation);
-    setActivePresetId(defaultStory.id);
+    const matchedPreset = STORY_PRESETS.find((p) => p.id === activePresetId) || defaultStory;
+    setRomanText(matchedPreset.romanText);
+    setDevanagariText(matchedPreset.devanagariText);
+    setEnglishTranslation(matchedPreset.englishTranslation);
   };
 
   return (
     <div className="min-h-screen bg-stone-950 text-stone-100 flex flex-col font-sans">
-      {/* Top Bar Contract (3 Zones) */}
+      {/* Top Bar */}
       <TopBar
         onGenerateClick={handleGenerateVoice}
         isGenerating={isGenerating}
@@ -292,25 +343,24 @@ export default function App() {
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 flex flex-col gap-8">
-        {/* Hero Narrative Intro */}
+        {/* Hero Intro */}
         <section id="narration" className="flex flex-col gap-2">
           <div className="flex items-center gap-2 text-xs text-stone-400">
             <span className="text-emerald-400 font-semibold uppercase tracking-wider">
               Gemini 3.8 Flash TTS
             </span>
             <span>·</span>
-            <span>Hindustani Story Studio</span>
+            <span>Hindustani Voice Studio</span>
             <span>·</span>
             <span>Roman & Devanagari Scripts</span>
           </div>
 
-          <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-stone-100 font-story-display text-wrap-balance">
-            Voice Generation for Hindi & Urdu Storytelling
+          <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-stone-100 font-story-display">
+            Aawaz-e-Kahaani · AI Voice & Storytelling Studio
           </h1>
           <p className="text-sm sm:text-base text-stone-300 max-w-3xl leading-relaxed">
-            Listen to the requested nature fable rendered in warm, poetic voice
-            synthesis, synchronized with an interactive botanical growth
-            visualizer from resting seed to blossoming sprout.
+            Write or paste any Hindi/Urdu story in Hinglish or Devanagari, pick your
+            narrator voice and emotional cadence, and generate studio-grade 24kHz WAV audio.
           </p>
         </section>
 
@@ -335,36 +385,175 @@ export default function App() {
 
         {/* Two-Column Studio Layout */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Left Column: Botanical Visualizer & Audio Waveform (7 cols) */}
-          <div id="visualizer" className="lg:col-span-7 flex flex-col gap-6">
-            <BotanicalVisualizer
-              progress={playbackRatio}
+          {/* Left Column: Story Editor, Engine & Cadence Controls (7 cols) */}
+          <div className="lg:col-span-7 flex flex-col gap-6">
+            <TextEditor
+              romanText={romanText}
+              devanagariText={devanagariText}
+              englishTranslation={englishTranslation}
+              activeScript={activeScript}
+              onScriptChange={setActiveScript}
+              onTextChange={(val) => {
+                setEnglishTranslation(''); // Clear preset translation when user edits custom story
+                if (activeScript === 'devanagari') {
+                  setDevanagariText(val);
+                } else {
+                  setRomanText(val);
+                }
+              }}
+              onResetOriginal={handleResetOriginalText}
+              playbackProgress={playbackRatio}
               isPlaying={isPlaying}
-              onSeek={handleVisualizerSeek}
-              onTriggerWater={() => {
-                setWaterActive(true);
-                setTimeout(() => setWaterActive(false), 2400);
-              }}
-              onTriggerSun={() => {
-                setSunActive(true);
-                setTimeout(() => setSunActive(false), 2400);
-              }}
-              waterActive={waterActive}
-              sunActive={sunActive}
+              disabled={isGenerating}
             />
 
-            {/* Audio Waveform */}
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between text-xs text-stone-400 px-1">
-                <span className="flex items-center gap-1.5 font-medium text-stone-300">
-                  <Music2 className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Acoustic Waveform Analysis</span>
-                </span>
-                <span className="font-mono text-stone-400">
-                  {isPlaying ? 'Audio Transmitting' : 'Ready'}
+            {/* Primary Action Button & Model Selector Row */}
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+              <div className="sm:col-span-7 flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={handleGenerateVoice}
+                  disabled={isGenerating}
+                  className="w-full py-3.5 px-6 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-base shadow-xl shadow-emerald-500/20 transition-all flex items-center justify-center gap-2.5 active:scale-[0.99] disabled:opacity-60"
+                >
+                  {isGenerating ? (
+                    <>
+                      <Radio className="w-5 h-5 animate-spin" />
+                      <span>Synthesizing Voice ({selectedVoice})...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Volume2 className="w-5 h-5 fill-stone-950" />
+                      <span>Generate Voice ({selectedVoice})</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {/* Gemini Model Selector */}
+              <div className="sm:col-span-5 p-2.5 bg-stone-900/80 rounded-xl border border-stone-800 flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-1.5 pl-1">
+                  <Cpu className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span className="font-medium text-stone-300">Engine:</span>
+                </div>
+                <div className="flex items-center gap-1 bg-stone-950 p-1 rounded-lg border border-stone-800">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedModel('gemini-3.8-flash-lite-tts')}
+                    className={`px-2 py-1 rounded text-xs font-mono transition-colors ${
+                      selectedModel === 'gemini-3.8-flash-lite-tts'
+                        ? 'bg-emerald-500 text-stone-950 font-semibold'
+                        : 'text-stone-400 hover:text-stone-200'
+                    }`}
+                  >
+                    Lite (Fast)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedModel('gemini-3.8-flash-tts')}
+                    className={`px-2 py-1 rounded text-xs font-mono transition-colors ${
+                      selectedModel === 'gemini-3.8-flash-tts'
+                        ? 'bg-emerald-500 text-stone-950 font-semibold'
+                        : 'text-stone-400 hover:text-stone-200'
+                    }`}
+                  >
+                    Flash (Rich)
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Storytelling Cadence & Emotion */}
+            <StyleSelector
+              selectedStyleInstruction={selectedStyle}
+              onChangeStyle={setSelectedStyle}
+              disabled={isGenerating}
+            />
+          </div>
+
+          {/* Right Column: Clean Studio Monitor, Teleprompter, Player & Session History (5 cols) */}
+          <div id="studio-deck" className="lg:col-span-5 flex flex-col gap-6">
+            {/* Clean Acoustic Studio Deck (Replaces hardcoded Botanical Visualizer) */}
+            <div className="rounded-2xl border border-stone-800 bg-gradient-to-b from-stone-900/90 to-stone-950 p-5 shadow-2xl flex flex-col gap-5">
+              <div className="flex items-center justify-between border-b border-stone-800/80 pb-3.5">
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center border transition-colors ${
+                      isPlaying
+                        ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400'
+                        : 'bg-stone-900 border-stone-800 text-stone-400'
+                    }`}
+                  >
+                    <Mic className={`w-4 h-4 ${isPlaying ? 'animate-pulse' : ''}`} />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-semibold text-stone-100">
+                      Studio Voice Monitor & Teleprompter
+                    </h3>
+                    <p className="text-[11px] text-stone-400">
+                      Voice: <span className="text-emerald-400 font-medium">{selectedVoice}</span> · 24kHz Mono PCM WAV
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-mono uppercase tracking-wider border ${
+                    isPlaying
+                      ? 'bg-emerald-950/90 text-emerald-300 border-emerald-700/70'
+                      : isGenerating
+                      ? 'bg-amber-950/90 text-amber-300 border-amber-700/70'
+                      : 'bg-stone-900 text-stone-400 border-stone-800'
+                  }`}
+                >
+                  {isPlaying ? '● On Air' : isGenerating ? '● Synthesizing' : 'Standby'}
                 </span>
               </div>
-              <AudioWaveform isPlaying={isPlaying} />
+
+              {/* Dynamic Story Teleprompter Box */}
+              <div className="rounded-xl bg-stone-950/90 border border-stone-800/90 p-4 min-h-[120px] max-h-[220px] overflow-y-auto flex flex-col justify-center">
+                {teleprompterClauses.length > 0 ? (
+                  <p className="text-sm sm:text-base leading-relaxed font-story-display text-stone-300">
+                    {teleprompterClauses.map((clause, index) => {
+                      const isCurrent = isPlaying && index === activeClauseIdx;
+                      return (
+                        <span
+                          key={index}
+                          className={`transition-all duration-300 ${
+                            isCurrent
+                              ? 'text-emerald-300 font-bold bg-emerald-950/70 px-1.5 py-0.5 rounded underline decoration-emerald-400/60'
+                              : isPlaying && index < activeClauseIdx
+                              ? 'text-stone-500'
+                              : 'text-stone-300'
+                          }`}
+                        >
+                          {clause}{' '}
+                        </span>
+                      );
+                    })}
+                  </p>
+                ) : (
+                  <p className="text-xs text-stone-500 italic text-center">
+                    Story text will appear here for live narration tracking...
+                  </p>
+                )}
+              </div>
+
+              {/* Acoustic Waveform */}
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between text-xs text-stone-400 px-1">
+                  <span className="flex items-center gap-1.5 font-medium text-stone-300">
+                    <Music2 className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Acoustic Waveform</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleBrowserFallback}
+                    className="text-[11px] text-stone-400 hover:text-stone-200 underline"
+                  >
+                    Test with Browser Voice
+                  </button>
+                </div>
+                <AudioWaveform isPlaying={isPlaying} />
+              </div>
             </div>
 
             {/* Audio Player Bar (when audio is generated) */}
@@ -383,104 +572,105 @@ export default function App() {
                 onReset={handleResetAudio}
               />
             )}
-          </div>
 
-          {/* Right Column: Text Editor, Voice Selector, Cadence & Generation CTA (5 cols) */}
-          <div className="lg:col-span-5 flex flex-col gap-6">
-            {/* Story Text Box with Script Switcher */}
-            <TextEditor
-              romanText={romanText}
-              devanagariText={devanagariText}
-              englishTranslation={englishTranslation}
-              activeScript={activeScript}
-              onScriptChange={setActiveScript}
-              onTextChange={(val) => {
-                if (activeScript === 'devanagari') {
-                  setDevanagariText(val);
-                } else {
-                  setRomanText(val);
-                }
-              }}
-              onResetOriginal={handleResetOriginalText}
-              playbackProgress={playbackRatio}
-              isPlaying={isPlaying}
-              disabled={isGenerating}
-            />
-
-            {/* Primary Action Button */}
-            <div className="flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={handleGenerateVoice}
-                disabled={isGenerating}
-                className="w-full py-3.5 px-6 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-base shadow-xl shadow-emerald-500/20 transition-all flex items-center justify-center gap-2.5 active:scale-[0.99] disabled:opacity-60"
-              >
-                {isGenerating ? (
-                  <>
-                    <Radio className="w-5 h-5 animate-spin" />
-                    <span>Synthesizing Voice ({selectedVoice})...</span>
-                  </>
-                ) : (
-                  <>
-                    <Volume2 className="w-5 h-5 fill-stone-950" />
-                    <span>Generate Voice with Gemini 3.8</span>
-                  </>
-                )}
-              </button>
-
-              <div className="flex items-center justify-between text-[11px] text-stone-500 px-1">
-                <span className="flex items-center gap-1">
-                  <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                  <span>24kHz Studio Audio (.wav)</span>
+            {/* Generated Takes History (Compare & Download Previous Takes) */}
+            <div className="rounded-2xl border border-stone-800 bg-stone-900/70 p-5 shadow-xl flex flex-col gap-3.5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <History className="w-4 h-4 text-emerald-400" />
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-stone-200">
+                    Session Voice Takes ({audioHistory.length})
+                  </h3>
+                </div>
+                <span className="text-[11px] text-stone-400">
+                  Compare & Download WAV
                 </span>
-                <button
-                  type="button"
-                  onClick={handleBrowserFallback}
-                  className="text-stone-400 hover:text-stone-200 underline"
-                >
-                  Or test with Browser Voice
-                </button>
               </div>
-            </div>
 
-            {/* Gemini Model Selector */}
-            <div className="p-3.5 bg-stone-900/60 rounded-xl border border-stone-800 flex items-center justify-between gap-3 text-xs">
-              <div className="flex items-center gap-2">
-                <Cpu className="w-4 h-4 text-emerald-400" />
-                <span className="font-medium text-stone-300">Gemini TTS Engine:</span>
-              </div>
-              <div className="flex items-center gap-1 bg-stone-950 p-1 rounded-lg border border-stone-800">
-                <button
-                  type="button"
-                  onClick={() => setSelectedModel('gemini-3.8-flash-lite-tts')}
-                  className={`px-2.5 py-1 rounded text-xs font-mono transition-colors ${
-                    selectedModel === 'gemini-3.8-flash-lite-tts'
-                      ? 'bg-emerald-500 text-stone-950 font-semibold'
-                      : 'text-stone-400 hover:text-stone-200'
-                  }`}
-                >
-                  Flash Lite (Fast)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedModel('gemini-3.8-flash-tts')}
-                  className={`px-2.5 py-1 rounded text-xs font-mono transition-colors ${
-                    selectedModel === 'gemini-3.8-flash-tts'
-                      ? 'bg-emerald-500 text-stone-950 font-semibold'
-                      : 'text-stone-400 hover:text-stone-200'
-                  }`}
-                >
-                  Flash (Nuanced)
-                </button>
-              </div>
-            </div>
+              {audioHistory.length === 0 ? (
+                <div className="py-6 px-4 text-center rounded-xl border border-dashed border-stone-800 text-xs text-stone-500 flex flex-col items-center gap-2">
+                  <FileAudio className="w-6 h-6 text-stone-600" />
+                  <p>
+                    Abhi tak koi audio generate nahi hua hai. Jab aap alag-alag voices generate karenge, toh saare takes yahan save rahenge.
+                  </p>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2.5 max-h-[260px] overflow-y-auto pr-1">
+                  {audioHistory.map((take, idx) => {
+                    const isSelected = currentAudio?.id === take.id;
+                    const isTakePlaying = isSelected && isPlaying;
+                    return (
+                      <div
+                        key={take.id}
+                        className={`p-3 rounded-xl border transition-all flex items-center justify-between gap-3 ${
+                          isSelected
+                            ? 'bg-stone-950 border-emerald-700/70 shadow-md'
+                            : 'bg-stone-950/60 border-stone-800/80 hover:border-stone-700'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <button
+                            type="button"
+                            onClick={() => handleSelectHistoryTake(take)}
+                            className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                              isTakePlaying
+                                ? 'bg-emerald-500 text-stone-950'
+                                : 'bg-stone-800 hover:bg-stone-700 text-stone-200'
+                            }`}
+                            title={isTakePlaying ? 'Pause' : 'Play this take'}
+                          >
+                            {isTakePlaying ? (
+                              <Pause className="w-3.5 h-3.5 fill-current" />
+                            ) : (
+                              <Play className="w-3.5 h-3.5 fill-current" />
+                            )}
+                          </button>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2 text-xs">
+                              <span className="font-semibold text-emerald-400">
+                                Take #{audioHistory.length - idx} · {take.voiceName}
+                              </span>
+                              <span className="text-[10px] font-mono text-stone-500">
+                                {take.model.includes('lite') ? 'Lite' : 'Flash'}
+                              </span>
+                            </div>
+                            <p className="text-xs text-stone-400 truncate mt-0.5">
+                              "{take.text}"
+                            </p>
+                          </div>
+                        </div>
 
-            {/* Storytelling Cadence & Emotion */}
-            <StyleSelector
-              selectedStyleInstruction={selectedStyle}
-              onChangeStyle={setSelectedStyle}
-              disabled={isGenerating}
-            />
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {take.audioUrl && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                downloadWavAudio(
+                                  take.audioUrl,
+                                  `aawaz-${take.voiceName.toLowerCase()}-take-${audioHistory.length - idx}.wav`
+                                )
+                              }
+                              className="p-2 rounded-lg bg-stone-800 hover:bg-emerald-500 hover:text-stone-950 text-stone-300 transition-colors"
+                              title="Download WAV"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteHistoryTake(take.id)}
+                            className="p-2 rounded-lg bg-stone-900 hover:bg-rose-950/80 text-stone-500 hover:text-rose-300 transition-colors"
+                            title="Remove from list"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
@@ -502,17 +692,16 @@ export default function App() {
           />
         </section>
 
-        {/* Technical & Storytelling Footnote */}
+        {/* Technical & Studio Footnote */}
         <section className="pt-6 border-t border-stone-800/80 text-xs text-stone-400 leading-relaxed grid grid-cols-1 md:grid-cols-3 gap-6">
           <div className="p-4 bg-stone-900/40 rounded-xl border border-stone-800/60">
             <h4 className="font-semibold text-stone-200 mb-1 flex items-center gap-1.5 font-story-display">
-              <Sprout className="w-3.5 h-3.5 text-emerald-400" />
-              <span>The Botanical Fable</span>
+              <Mic className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Dynamic Story Teleprompter</span>
             </h4>
             <p className="text-stone-400 text-[11px] leading-relaxed">
-              The fable of the quiet seed illustrates resilience: resting
-              silently in the earth until water and sunlight spark transformation
-              into a living sprout.
+              Automatically splits any custom Hindi or Urdu story into natural
+              clauses and highlights sentences in real time as audio plays.
             </p>
           </div>
 
@@ -530,11 +719,11 @@ export default function App() {
           <div className="p-4 bg-stone-900/40 rounded-xl border border-stone-800/60">
             <h4 className="font-semibold text-stone-200 mb-1 flex items-center gap-1.5 font-story-display">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Standard WAV Export</span>
+              <span>Multi-Take WAV Export</span>
             </h4>
             <p className="text-stone-400 text-[11px] leading-relaxed">
-              Outputs 24kHz mono 16-bit uncompressed WAV files with standard RIFF
-              headers, ready to play in any player or download locally.
+              Every generated voice take stays in your session history so you can
+              compare different voices and download 24kHz WAV files anytime.
             </p>
           </div>
         </section>
