@@ -9,7 +9,9 @@ I also wanted the exported WAV to work as a video voice-over. Sometimes a line n
 | Online transliteration | **Online Smart Convert** offers a second conversion option. The code includes Google Input Tools, a Gemini fallback on the server, and offline fallback on the client. |
 | Timestamp for video sync | Preset and custom controls insert a target time like `[00:06]` at the cursor. Gemini WAV generation inserts silence when the audio is still short of that target. |
 | Pause for video sync | Preset and custom controls insert a gap like `[pause: 3s]` after the preceding audio. Gemini generation joins the resulting segments into one WAV. |
+
 If rain starts six seconds into a video and the first line ends after 3.5 seconds, a `[00:06]` tag lets the app add 2.5 seconds of silence before the next segment. A `[pause: 3s]` tag instead adds three seconds after the preceding segment finishes. If audio has already passed the timestamp, the app continues without cutting the preceding speech. Browser Voice uses timed waits, so its playback timing needs a separate check.
+
 V4 also adds a Devanagari speech preference, is designed to preserve timing tags during conversion, and passes Roman and Devanagari text separately into Recent Stories.
 ## Retest plan
 For timing checks, start with `Aaj mausam achha hai. [00:06] Phir baarish hui. [pause: 2.5s] Hum ghar gaye.` QA-14 to QA-16 and QA-18 require Gemini for the WAV checks. QA-12 and QA-17 can start with Browser Voice and be repeated with Gemini. QA-10 requires internet access to exercise the online path and can be repeated with it unavailable.
@@ -29,4 +31,5 @@ For timing checks, start with `Aaj mausam achha hai. [00:06] Phir baarish hui. [
 | QA-28 | V3 baseline. Enter the Roman timing sample and inspect the editor. | The Roman editor is available. The dedicated live/offline/online conversion and time/pause controls added in V4 are absent. | |
 | QA-29 | V4. Turn off **Live Offline Sync**, edit the Roman text, and select **Offline Convert**. | The edit waits for manual conversion. The button produces editable Devanagari from the updated Roman input. | |
 | QA-30 | V4. Use **Clear**, then select **Generate Voice** with both fields empty. | The app requests story text without attempting narration. | |
+
 The observations and requirements come from my original notes. The implementation details come from source review. Runtime results for the checks above are pending.
