@@ -21,23 +21,29 @@ While testing V1, I entered a new story and generated narration. The app still s
 
 ## What changed in V2
 
-In V2, I swapped the seed-and-plant animation for a studio monitor and a teleprompter. When I play a narration, I can read along as the teleprompter highlights the part of the story I’m roughly at.
+In V2, I swapped the seed-and-plant animation for a studio monitor and a teleprompter. As the audio plays, the teleprompter highlights roughly where I am in the story, so I can read along.
 
 I also added a **Clear** button so I could start a new story without deleting the text by hand. **Session Voice Takes** lets me replay, download, or remove earlier Gemini recordings until I refresh or close the page.
 
 ## Original testing outcome
 
-**Overall V2 result — Pass.** I tested V2 and confirmed it was working before moving on to V3. This result was recorded retrospectively. Individual outcomes for the checks below were not recorded separately.
+**Original V2 result — Pass.** I tested V2 before moving on to V3. I wrote down the overall result later. I didn’t record a result for each check during that first run.
+
+**V2 retest result — Pass.** I reran the six checks below on V2. All six passed.
+
+Download the [V1 UI preview](https://github.com/abhimishraqa/Text-to-voice/releases/download/snapshot-v1/Aawaz-e-Kahaani-V1-preview.html) and [V2 UI preview](https://github.com/abhimishraqa/Text-to-voice/releases/download/snapshot-v2/Aawaz-e-Kahaani-V2-preview.html) to compare the two layouts in your browser.
 
 ## Retest plan
 
-Run these checks in V2. Use `Ek raat ek chhoti train station par ruki. Musafir chai lene utare.` and `Subah nadi ke kinare bachche khel rahe the. Hawa dheere chal rahi thi.` QA-01, QA-02, QA-04, and QA-06 require a Gemini API key. QA-03 and QA-05 can run without one.
+Download the [V2 Runnable ZIP](https://github.com/abhimishraqa/Text-to-voice/releases/download/snapshot-v2/Text-to-voice-V2-runnable.zip) and follow **Run locally** in its README before running the checks below.
+
+Use `Ek raat ek chhoti train station par ruki. Musafir chai lene utare.` and `Subah nadi ke kinare bachche khel rahe the. Hawa dheere chal rahi thi.` QA-01, QA-02, QA-04, and QA-06 require a Gemini API key. QA-03 and QA-05 can run without one.
 
 | ID | Check | Expected result | Pass/Fail |
 |---|---|---|---|
-| QA-01 | Generate narration for a custom story. | The studio monitor appears and the botanical visualizer is absent. | |
-| QA-02 | Play two different multi-sentence stories. | The teleprompter shows the text for each take and moves its highlight through the story as playback progresses. | |
-| QA-03 | Clear the active story text and try generating narration. | The editor clears and the app asks for story text before generating. | |
-| QA-04 | Generate the same story in three voices, then replay and download an earlier take. | The three takes appear in the session list. The selected take plays and downloads as a WAV. | |
-| QA-05 | Select **Test with Browser Voice** with the train story in the editor. Replace it with the river story and start Browser Voice again. | The teleprompter switches to the river story. The botanical visualizer is absent. | |
-| QA-06 | V2. With Gemini configured, generate two takes and remove the older take from **Session Voice Takes**. | The selected older take disappears. The remaining take can still be played and downloaded. | |
+| QA-01 | Generate narration for a custom story. | The studio monitor appears and the botanical visualizer is absent. | Pass |
+| QA-02 | Play two different multi-sentence stories. | The teleprompter shows the text for each take and moves its highlight through the story as playback progresses. | Pass |
+| QA-03 | Clear the active story text and try generating narration. | The editor clears and the app asks for story text before generating. | Pass |
+| QA-04 | Generate the same story in three voices, then replay and download an earlier take. | The three takes appear in the session list. The selected take plays and downloads as a WAV. | Pass |
+| QA-05 | Select **Test with Browser Voice** with the train story in the editor. Replace it with the river story and start Browser Voice again. | The teleprompter switches to the river story. The botanical visualizer is absent. | Pass |
+| QA-06 | V2. With Gemini configured, generate two takes and remove the older take from **Session Voice Takes**. | The selected older take disappears. The remaining take can still be played and downloaded. | Pass |
