@@ -2,19 +2,19 @@
 
 An AI-assisted text-to-speech studio and QA portfolio project. I used AI to build the first version, then tested the app myself, reported issues and workflow gaps, and turned my findings into prompts and requirements for later versions.
 
+[Download the V4 Runnable ZIP](https://github.com/abhimishraqa/Text-to-voice/releases/download/snapshot-v4/Text-to-voice-V4-runnable.zip) to try the latest build, then follow [Run locally](#run-locally). [Browse all four version releases](https://github.com/abhimishraqa/Text-to-voice/releases).
+
 ## Featured QA example
 
 When I generated narration for a custom story in V1, the app still showed the seed-and-plant animation from the starter story. I compared three options and asked AI to replace the animation with a studio monitor and a teleprompter. V2’s teleprompter follows the text of the current narration, including custom stories. The [V1 → V2 case study](docs/qa/v1-to-v2.md) explains the trade-offs behind that decision.
 
 ## QA case studies
 
-Read these case studies to see what I observed, what I asked AI to change, and how I tested each update or planned its retest.
+Each case study covers what I observed, why I chose the change, and how I tested it.
 
-- [V1 → V2 · Replace a fixed animation with a teleprompter](docs/qa/v1-to-v2.md). I questioned whether the animation helped someone preview and export a voice-over, then defined what the replacement should do.
-- [V2 → V3 · Turn fixed samples into Recent Stories](docs/qa/v2-to-v3.md). My requirement in brief was to keep the latest four stories and move a story to the top if I generated it again, without adding a duplicate. I tested ordering, duplicate handling, browser persistence, and restoring the default samples.
-- [V3 → V4 · Add transliteration and voice-over timing](docs/qa/v3-to-v4.md). I specified offline and online Hinglish-to-Devanagari conversion, timestamps for scene changes, and pauses between lines. The build passed. Runtime retests are pending.
-
-[Explore the four version releases on GitHub](https://github.com/abhimishraqa/Text-to-voice/releases).
+- [V1 → V2 · Replace a fixed animation with a teleprompter](docs/qa/v1-to-v2.md). I tested how the studio monitor and teleprompter handle custom stories, along with empty input and replaying or downloading earlier takes. **6 of 6 retests passed.**
+- [V2 → V3 · Turn fixed samples into Recent Stories](docs/qa/v2-to-v3.md). I tested story order, duplicate handling, browser persistence, and restoring the starter stories. **7 of 7 retests passed.**
+- [V3 → V4 · Add transliteration and voice-over timing](docs/qa/v3-to-v4.md). I tested Hinglish-to-Devanagari conversion, timestamp and pause controls, and WAV export. **10 of 12 retests passed.** The two failed checks involved waveform behavior and a difference between WAV and Browser Voice playback during the pause check. [See the failure notes](docs/qa/v3-to-v4.md#notes-on-failed-checks).
 
 ## What the studio does
 
@@ -25,31 +25,29 @@ Read these case studies to see what I observed, what I asked AI to change, and h
 
 ## Run locally
 
-You’ll need Node.js and npm. For Gemini narration, you’ll also need a Gemini API key.
-
-1. In the project folder, install the dependencies.
+1. Install Node.js 22.12 or later in the Node 22 series with npm.
+2. Download and extract the [V4 Runnable ZIP](https://github.com/abhimishraqa/Text-to-voice/releases/download/snapshot-v4/Text-to-voice-V4-runnable.zip). Open a terminal in the extracted folder containing `package.json` and `package-lock.json`.
+3. Install the locked dependencies.
 
    ```bash
-   npm install
+   npm ci
    ```
 
-2. For Gemini narration, create a `.env` file in the project folder and add your API key.
+4. For Gemini narration and WAV downloads, create a `.env` file next to `package.json` and add your own API key.
 
    ```dotenv
    GEMINI_API_KEY=your_api_key_here
    ```
 
-   Keep your API key private and leave `.env` out of Git.
+   Keep your API key private. For Browser Voice, skip this step.
 
-3. Start the app.
+5. Start the app and open [localhost:3000](http://localhost:3000).
 
    ```bash
    npm run dev
    ```
 
-4. Open [localhost:3000](http://localhost:3000) in your browser.
-
-> **Windows PowerShell note:** If PowerShell reports that `npm.ps1` cannot run because scripts are disabled, use `npm.cmd install` to install dependencies and `npm.cmd run dev` to start the app. You can leave your PowerShell execution policy as it is.
+> **Windows PowerShell:** If PowerShell blocks `npm.ps1`, use `npm.cmd ci` and `npm.cmd run dev`.
 
 ## About the Project
 
