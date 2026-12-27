@@ -32,7 +32,7 @@ import {
   FileAudio,
 } from 'lucide-react';
 
-const RECENT_STORIES_STORAGE_KEY = 'aawaz_recent_stories_v1';
+const RECENT_STORIES_STORAGE_KEY = 'text_to_voice_recent_stories_v1';
 
 export default function App() {
   // Load initial 4 stories from localStorage or fall back to STORY_PRESETS
@@ -484,7 +484,7 @@ export default function App() {
           </div>
 
           <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-stone-100 font-story-display">
-            Aawaz-e-Kahaani · AI Voice & Video Sync Studio
+            Text-to-Voice Studio · AI Voice & Video Sync
           </h1>
           <p className="text-sm sm:text-base text-stone-300 max-w-3xl leading-relaxed">
             Type in Hinglish on your laptop, convert to Devanagari (Offline or Online) for
@@ -796,7 +796,7 @@ export default function App() {
                               onClick={() =>
                                 downloadWavAudio(
                                   take.audioUrl,
-                                  `aawaz-${take.voiceName.toLowerCase()}-take-${audioHistory.length - idx}.wav`
+                                  `text-to-voice-${take.voiceName.toLowerCase()}-take-${audioHistory.length - idx}.wav`
                                 )
                               }
                               className="p-2 rounded-lg bg-stone-800 hover:bg-emerald-500 hover:text-stone-950 text-stone-300 transition-colors"
@@ -885,7 +885,7 @@ export default function App() {
 
       {/* Footer */}
       <footer className="border-t border-stone-800/80 py-6 px-6 text-center text-xs text-stone-500">
-        <p>Aawaz-e-Kahaani · Hindustani Storytelling Voice Studio · Powered by Google Gemini 3.8</p>
+        <p>Text-to-Voice Studio · Hindustani Storytelling · Powered by Google Gemini 3.8</p>
       </footer>
     </div>
   );
