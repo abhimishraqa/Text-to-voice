@@ -1,4 +1,4 @@
-# Aawaz-e-Kahaani — Voice Studio
+# Text-to-Voice Studio | Text-to-Speech QA Case Study
 
 An AI-assisted text-to-speech studio and QA portfolio project. I used AI to build the first version, then tested the app myself, reported issues and workflow gaps, and turned my findings into prompts and requirements for later versions.
 
@@ -51,7 +51,7 @@ Each case study covers what I observed, why I chose the change, and how I tested
 
 ## About the Project
 
-Aawaz-e-Kahaani is a voice studio for turning Hindi and Hinglish stories into narration. I built it to prepare voice-overs and used each version to practice testing and refining an AI-assisted application.
+Text-to-Voice Studio turns Hindi and Hinglish stories into narration. I built it to prepare voice-overs and used each version to practice testing and refining an AI-assisted application.
 
 For online narration, the app uses Gemini with your own API key and lets you download the result as a WAV file. If the app is running locally and your browser has access to a speech voice installed on your device, you can use **Browser Voice** to listen in the app without an internet connection or a Gemini API key. Voice availability and pronunciation depend on your browser and device.
 
