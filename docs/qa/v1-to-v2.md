@@ -1,4 +1,4 @@
-# Aawaz-e-Kahaani — V1 to V2 QA Case Study
+# Text-to-Voice Studio — V1 to V2 QA Case Study
 
 ## What I observed in V1
 
