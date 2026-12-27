@@ -27,7 +27,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span className="w-8 h-8 rounded-lg bg-emerald-950 border border-emerald-700/60 flex items-center justify-center text-emerald-400 group-hover:bg-emerald-900 transition-colors">
             <Volume2 className="w-4 h-4" />
           </span>
-          <span>Aawaz-e-Kahaani</span>
+          <span>Text-to-Voice Studio</span>
         </a>
 
         {/* Zone 2: Clean single-line text navigation links */}
