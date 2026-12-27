@@ -45,7 +45,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
     if (currentAudio.audioUrl) {
       downloadWavAudio(
         currentAudio.audioUrl,
-        `aawaz-seed-story-${currentAudio.voiceName.toLowerCase()}.wav`
+        `text-to-voice-seed-story-${currentAudio.voiceName.toLowerCase()}.wav`
       );
     }
   };
